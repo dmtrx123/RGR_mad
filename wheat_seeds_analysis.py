@@ -1,15 +1,4 @@
-"""Расчёты и графики для РГР по кластеризации Wheat Seeds.
 
-Команды для Python 3.12 из папки репозитория
-
-    python -m pip install -r requirements.txt
-    python wheat_seeds_analysis.py
-
-По умолчанию скрипт загружает Wheat Seeds с Kaggle. Для работы с локальной
-копией файла используйте `--input seeds_dataset.txt`. В папке `results/`
-появятся `results.json` с метриками, `cluster_assignments.csv` с номерами
-кластеров и восемь графиков PNG. Папку можно задать через `--output-dir`.
-"""
 
 import argparse
 from hashlib import sha256
