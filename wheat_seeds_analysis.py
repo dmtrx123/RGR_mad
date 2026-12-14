@@ -50,7 +50,9 @@ KAGGLE_DOWNLOAD = (
 )
 DATASET_FILE = 'seeds_dataset.txt'
 DATASET_SHA256 = 'aaef0c431a20decaa16e8d1cd2ffa3586e13be2e1ad8f39cfe7e9352fe080d1e'
-CLUSTER_COUNT = 3
+# Поиск в VS Code: @K: — k-средних, @W: — Вард, @KW: — общие настройки.
+CLUSTER_COUNT = 3  # @KW: Число кластеров в основном сравнении.
+# @KW: Список и порядок признаков для отбора.
 FEATURES = ['A', 'P', 'C', 'L', 'B', 'As', 'G']
 NAMES = {
     'A': 'Площадь', 'P': 'Периметр', 'C': 'Компактность',
@@ -144,10 +146,11 @@ def describe_features(x):
     return summary.to_dict(orient='index'), normality, outlier_rows
 
 
+# @K: n_init — число инициализаций, seed — начальное состояние генератора.
 def fit_kmeans(z, k, n_init=50, seed=42):
-    return KMeans(n_clusters=k, init='k-means++', n_init=n_init,
-                  algorithm='lloyd', random_state=seed,
-                  max_iter=300, tol=1e-4).fit(z)
+    return KMeans(n_clusters=k, init='k-means++', n_init=n_init,  # @K: Способ и число инициализаций.
+                  algorithm='lloyd', random_state=seed,  # @K: Реализация и seed.
+                  max_iter=300, tol=1e-4).fit(z)  # @K: Лимит итераций и допуск.
 
 
 def label_by_area(labels, z):
@@ -251,8 +254,9 @@ def draw_scatter(x, ref, output_dir):
 
 def draw_tree(tree, output_dir):
     fig, axis = plt.subplots(figsize=(6.5, 2.60))
+    # @W: Пунктир для трёх групп. При смене k используй tree[[-CLUSTER_COUNT, 1 - CLUSTER_COUNT], 2].
     threshold = float(np.mean(tree[-3:-1, 2]))
-    dendrogram(tree, truncate_mode='lastp', p=16, show_leaf_counts=True,
+    dendrogram(tree, truncate_mode='lastp', p=16, show_leaf_counts=True,  # @W: Число ветвей на рисунке.
                leaf_rotation=0, leaf_font_size=8, color_threshold=threshold,
                above_threshold_color='#43515c', ax=axis,
                link_color_func=lambda _: '#385a6a')
@@ -271,6 +275,7 @@ def draw_silhouettes(z, partitions, output_dir):
         scores = silhouette_samples(z, groups)
         axis.grid(axis='x', color=GRID, linewidth=.55)
         row = 0
+        # @KW: Для другого k перебирай np.unique(groups) и выбирай цвет/маркер по модулю длины списка.
         for j, color in enumerate(PALETTE):
             values = np.sort(scores[groups == j])
             y = np.arange(row, row + len(values))
@@ -296,6 +301,7 @@ def draw_pca(z, partitions, output_dir):
     points = pca.transform(z)
     fig, panels = plt.subplots(1, 2, figsize=(6.56, 2.81), sharex=True, sharey=True)
     for axis, (title, prefix, groups) in zip(panels, partitions):
+        # @KW: Для другого k перебирай np.unique(groups) и выбирай цвет/маркер по модулю длины списка.
         for j, color in enumerate(PALETTE):
             members = points[groups == j]
             axis.scatter(members[:, 0], members[:, 1], s=14, c=color, alpha=.75,
@@ -339,24 +345,26 @@ def analyze(data, output_dir):
     corr = x.corr()
     selected = []
     for feature in FEATURES:
+        # @KW: Порог корреляции. Проверка ниже фиксирует набор признаков из отчёта.
         if all(abs(corr.loc[feature, existing]) < .90 for existing in selected):
             selected.append(feature)
     if selected != ['A', 'C', 'As', 'G']:
         raise ValueError('Набор признаков отличается от версии Wheat Seeds в отчёте.')
     original = x[selected].to_numpy()
-    scaler = StandardScaler()
+    scaler = StandardScaler()  # @KW: Масштабирование для обоих методов.
     z = scaler.fit_transform(original)
     np.testing.assert_allclose(z.mean(axis=0), 0., atol=1e-12)
     np.testing.assert_allclose(z.std(axis=0, ddof=0), 1., atol=1e-12)
 
     # Одно и то же стандартизированное пространство для обоих методов.
+    # @W: Правило объединения и метрика. Ward требует euclidean.
     tree = linkage(z, method='ward', metric='euclidean')
     grid = []
     labels_by_k = {}
-    for k in range(2, 9):
-        model = fit_kmeans(z, k)
+    for k in range(2, 9):  # @KW: Диапазон k. Правая граница исключена.
+        model = fit_kmeans(z, k)  # @K: k — число центров.
         means = label_by_area(model.labels_, z)
-        ward = label_by_area(cut_tree(tree, n_clusters=k).ravel(), z)
+        ward = label_by_area(cut_tree(tree, n_clusters=k).ravel(), z)  # @W: k — число групп при срезе.
         labels_by_k[k] = (means, ward)
         grid.append({'k': k, 'kmeans': assessment(z, means, original, ref),
                      'ward': assessment(z, ward, original, ref)})
@@ -370,6 +378,7 @@ def analyze(data, output_dir):
     for j, feature in enumerate(selected):
         other = np.delete(z, j, axis=1)
         dropped_k = fit_kmeans(other, k).labels_
+        # @W: При смене правила или метрики выше повтори настройки здесь.
         dropped_w = cut_tree(linkage(other, method='ward'), n_clusters=k).ravel()
         stability[feature] = {
             'ari_km': adjusted_rand_score(km, dropped_k),
@@ -379,8 +388,8 @@ def analyze(data, output_dir):
         }
     # Влияние количества инициализаций при фиксированном k=3.
     start_grid = []
-    for n_init in [1, 5, 50]:
-        fits = [fit_kmeans(z, k, n_init, seed) for seed in range(30)]
+    for n_init in [1, 5, 50]:  # @K: Сравниваемые числа инициализаций.
+        fits = [fit_kmeans(z, k, n_init, seed) for seed in range(30)]  # @K: Число повторов и значения seed.
         inertias = np.array([fit.inertia_ for fit in fits])
         sils = np.array([silhouette_samples(z, fit.labels_).mean() for fit in fits])
         start_grid.append({
